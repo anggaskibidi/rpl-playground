@@ -104,7 +104,7 @@ export function App() {
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center gap-2 text-xs text-[#D94E64] font-bold">
                       <Compass className="w-4 h-4 shrink-0" />
-                      <span>Selamat Datang di Taman Bermain RPL Playground!</span>
+                      <span>Selamat Datang di RPL Playground!</span>
                     </div>
                     <p className="text-xs text-[#5C4738] max-w-xl leading-relaxed">
                       Geser untuk memutar kamera taman 3D atau klik langsung rumah pohon

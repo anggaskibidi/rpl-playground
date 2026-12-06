@@ -2,9 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { detectWebGLCapability } from '@/lib/webgl/webgl-detector';
 import { usePlaygroundStore } from '@/hooks/use-playground-store';
 import { buildMainHubScene } from '@/features/main-hub/scene/main-hub-builder';
+import { createBackdropGradientTexture } from '@/components/scene/procedural-textures';
 import {
   buildVariableLabScene,
   CAPSULE_WORLD_POSITIONS,
@@ -13,10 +18,11 @@ import {
 import { VariableSlotId } from '@/types/learning';
 
 // Pre-allocated math helpers outside render loop to guarantee zero GC allocations per frame
-const _targetCameraPos = new THREE.Vector3(10.5, 10.2, 11.8);
-const _targetLookAt = new THREE.Vector3(0, 1.2, -0.5);
-const _currentLookAt = new THREE.Vector3(0, 1.2, -0.5);
+const _targetCameraPos = new THREE.Vector3(14.0, 12.2, 16.0);
+const _targetLookAt = new THREE.Vector3(-0.3, 0.85, -0.4);
+const _currentLookAt = new THREE.Vector3(-0.3, 0.85, -0.4);
 const _ndcPointer = new THREE.Vector2();
+const BASE_FRUSTUM_SIZE = 16.2;
 
 export const PlaygroundCanvas: React.FC<{
   onLockedPortalClick: (portalTitle: string) => void;
@@ -46,19 +52,22 @@ export const PlaygroundCanvas: React.FC<{
   const hubGroupRef = useRef<THREE.Group | null>(null);
   const labGroupRef = useRef<THREE.Group | null>(null);
   const isCameraTransitioningRef = useRef<boolean>(true);
+  const targetZoomRef = useRef<number>(1.04);
 
   // Sync isometric-angle camera target whenever zone or selected variable station changes
   useEffect(() => {
     if (activeZone === 'main-hub') {
-      // Three-quarter isometric diorama camera matching the illustration angle
-      _targetCameraPos.set(10.5, 9.8, 11.8);
-      _targetLookAt.set(0, 1.2, -0.5);
+      // True isometric 3/4 diorama angle matching the reference illustration
+      _targetCameraPos.set(14.0, 12.2, 16.0);
+      _targetLookAt.set(-0.3, 0.85, -0.4);
+      targetZoomRef.current = 1.04;
       if (hubGroupRef.current) hubGroupRef.current.visible = true;
       if (labGroupRef.current) labGroupRef.current.visible = false;
     } else {
       const [capX, , capZ] = CAPSULE_WORLD_POSITIONS[selectedSlotId] || [0, 0, -0.5];
-      _targetCameraPos.set(capX * 0.6 + 3.2, 5.4, 8.8);
-      _targetLookAt.set(capX * 0.75, 1.9, capZ);
+      _targetCameraPos.set(capX * 0.65 + 6.5, 9.2, 14.5);
+      _targetLookAt.set(capX * 0.75, 1.6, capZ);
+      targetZoomRef.current = 1.5;
       if (hubGroupRef.current) hubGroupRef.current.visible = false;
       if (labGroupRef.current) labGroupRef.current.visible = true;
     }
@@ -79,16 +88,37 @@ export const PlaygroundCanvas: React.FC<{
     const isSoftwareGl = capability.isSoftwareRenderer;
 
     const scene = new THREE.Scene();
-    // Pastel sage-teal water/sky backdrop matching the reference illustration!
-    scene.background = new THREE.Color(0xa9c9be);
-    scene.fog = new THREE.FogExp2(0xa9c9be, 0.018);
+    // Diagonal sage-teal to warm golden-peach sunlit sky/water backdrop
+    const backdropTex = createBackdropGradientTexture();
+    scene.background = backdropTex;
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
+    const computeFrustum = (w: number, h: number) => {
+      const aspect = w / Math.max(h, 1);
+      const effectiveH =
+        aspect < 1.05 ? BASE_FRUSTUM_SIZE * (1.05 / Math.max(aspect, 0.55)) : BASE_FRUSTUM_SIZE;
+      return {
+        left: (-effectiveH * aspect) / 2,
+        right: (effectiveH * aspect) / 2,
+        top: effectiveH / 2,
+        bottom: -effectiveH / 2,
+      };
+    };
 
-    const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 140);
+    const frustum = computeFrustum(width, height);
+    const camera = new THREE.OrthographicCamera(
+      frustum.left,
+      frustum.right,
+      frustum.top,
+      frustum.bottom,
+      0.1,
+      140
+    );
     camera.position.copy(_targetCameraPos);
+    camera.zoom = targetZoomRef.current;
     camera.lookAt(_currentLookAt);
+    camera.updateProjectionMatrix();
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -96,7 +126,7 @@ export const PlaygroundCanvas: React.FC<{
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.08;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -109,34 +139,38 @@ export const PlaygroundCanvas: React.FC<{
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.55;
     pmremGenerator.dispose();
 
-    // Sunny Afternoon Golden-Hour Lighting + Cool Sage Hemisphere Fill
-    const hemiLight = new THREE.HemisphereLight(0xfffbeb, 0x7aa395, 0.95);
+    // Warm Golden-Hour Sunlight from Left-Back casting crisp long shadows to Bottom-Right
+    const hemiLight = new THREE.HemisphereLight(0xfff4da, 0x7c6f89, 1.05);
     scene.add(hemiLight);
 
-    const sunKeyLight = new THREE.DirectionalLight(0xfff3d6, 2.2);
-    sunKeyLight.position.set(11, 16, 9);
+    const sunKeyLight = new THREE.DirectionalLight(0xffe8bf, 2.45);
+    sunKeyLight.position.set(-13.5, 11.5, 3.5);
     sunKeyLight.castShadow = !isSoftwareGl;
-    sunKeyLight.shadow.mapSize.width = 1024;
-    sunKeyLight.shadow.mapSize.height = 1024;
+    sunKeyLight.shadow.mapSize.width = 2048;
+    sunKeyLight.shadow.mapSize.height = 2048;
     sunKeyLight.shadow.camera.near = 1;
-    sunKeyLight.shadow.camera.far = 42;
-    const d = 12;
+    sunKeyLight.shadow.camera.far = 45;
+    const d = 13.5;
     sunKeyLight.shadow.camera.left = -d;
     sunKeyLight.shadow.camera.right = d;
     sunKeyLight.shadow.camera.top = d;
     sunKeyLight.shadow.camera.bottom = -d;
-    sunKeyLight.shadow.bias = -0.0005;
+    sunKeyLight.shadow.radius = 2.8;
+    sunKeyLight.shadow.bias = -0.0003;
     sunKeyLight.shadow.normalBias = 0.02;
     scene.add(sunKeyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xdbeafe, 0.65);
-    fillLight.position.set(-10, 8, 6);
+    // Soft Mint-Sky Fill from front-right so shaded facets stay pastel & readable
+    const fillLight = new THREE.DirectionalLight(0xd4ebe4, 0.55);
+    fillLight.position.set(11, 7, 10);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xfef08a, 0.55);
-    rimLight.position.set(-4, 9, -11);
+    // Warm Golden Rim / Backlight
+    const rimLight = new THREE.DirectionalLight(0xffdc91, 0.7);
+    rimLight.position.set(-6, 9, -12);
     scene.add(rimLight);
 
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -163,10 +197,10 @@ export const PlaygroundCanvas: React.FC<{
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.07;
-    controls.maxPolarAngle = Math.PI / 2 - 0.08;
+    controls.maxPolarAngle = Math.PI / 2 - 0.12;
     controls.minPolarAngle = 0.25;
-    controls.minDistance = 6;
-    controls.maxDistance = 24;
+    controls.minZoom = 0.65;
+    controls.maxZoom = 2.6;
     controls.target.copy(_currentLookAt);
 
     const onControlStart = () => {
@@ -174,7 +208,22 @@ export const PlaygroundCanvas: React.FC<{
     };
     controls.addEventListener('start', onControlStart);
 
+    // Post-processing pipeline (subtle warm sunlight bloom + ACES tone mapping) on GPU devices
+    let composer: EffectComposer | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
     if (!isSoftwareGl) {
+      composer = new EffectComposer(renderer);
+      composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      composer.setSize(width, height);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(width, height),
+        0.18, // subtle warm glow strength
+        0.65, // soft spread radius
+        0.88  // highlight-only threshold
+      );
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
       renderer.compile(scene, camera);
     }
 
@@ -256,11 +305,23 @@ export const PlaygroundCanvas: React.FC<{
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
-      camera.aspect = w / h;
+      if (w <= 0 || h <= 0) return;
+      const f = computeFrustum(w, h);
+      camera.left = f.left;
+      camera.right = f.right;
+      camera.top = f.top;
+      camera.bottom = f.bottom;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      if (composer && bloomPass) {
+        composer.setSize(w, h);
+        bloomPass.resolution.set(w, h);
+      }
     };
     window.addEventListener('resize', handleResize);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
+    resizeObserver?.observe(container);
 
     const clock = new THREE.Clock();
     let frameId = 0;
@@ -332,7 +393,18 @@ export const PlaygroundCanvas: React.FC<{
         );
         controls.target.copy(_currentLookAt);
 
-        if (camera.position.distanceToSquared(_targetCameraPos) < 0.01) {
+        camera.zoom = THREE.MathUtils.damp(
+          camera.zoom,
+          targetZoomRef.current,
+          5,
+          delta
+        );
+        camera.updateProjectionMatrix();
+
+        if (
+          camera.position.distanceToSquared(_targetCameraPos) < 0.01 &&
+          Math.abs(camera.zoom - targetZoomRef.current) < 0.005
+        ) {
           isCameraTransitioningRef.current = false;
         }
       }
@@ -345,7 +417,11 @@ export const PlaygroundCanvas: React.FC<{
         variableLabRig.updateAnimation(elapsed, delta);
       }
 
-      renderer.render(scene, camera);
+      if (composer && !isSoftwareGl) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
 
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -361,20 +437,23 @@ export const PlaygroundCanvas: React.FC<{
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('resize', handleResize);
+      resizeObserver?.disconnect();
       controls.removeEventListener('start', onControlStart);
       domElem.removeEventListener('pointermove', handlePointerMove);
       domElem.removeEventListener('pointerdown', handlePointerDown);
       domElem.removeEventListener('pointerup', handlePointerUp);
       controls.dispose();
+      composer?.dispose();
       mainHubRig.dispose();
       variableLabRig.dispose();
+      backdropTex.dispose();
       envTarget.dispose();
       renderer.dispose();
     };
   }, []);
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#a9c9be]">
+    <div className="relative w-full h-full overflow-hidden bg-[#99c0b8]">
       <div ref={canvasMountRef} className="w-full h-full" />
 
       {/* Warm Tactile Park Signpost Context HUD */}

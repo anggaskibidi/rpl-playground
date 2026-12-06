@@ -78,11 +78,15 @@ export function buildVariableLabScene(
       disposableMaterials.push(m);
       return m;
     },
+    trackTex: <T extends THREE.Texture>(t: T): T => {
+      disposableTextures.push(t);
+      return t;
+    },
   };
   const { trackGeo, trackMat } = tracker;
 
   // 1. Sunny Isometric Park Base + Low-Poly Trees, Bushes, Benches & Rocks
-  const parkBase = buildParkDioramaBase(tracker, 16);
+  const parkBase = buildParkDioramaBase(tracker, 16, maxAnisotropy);
   group.add(parkBase);
 
   const treeBackL = buildLowPolyTree(tracker, [0x78c643, 0x99dc57, 0x4b9b3e], 1.15);
