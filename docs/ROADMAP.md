@@ -8,8 +8,8 @@ This roadmap is milestone-based rather than date-based. Each phase should produc
 - [x] Establish the initial product direction.
 - [x] Document product scope and architecture.
 - [x] Create the development branch.
-- [ ] Add the application scaffold.
-- [ ] Add baseline linting and tests.
+- [x] Add the application scaffold.
+- [x] Add baseline linting and tests.
 
 **Exit condition:** the repository has agreed product documentation and a reproducible application setup.
 

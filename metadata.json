@@ -1,0 +1,5 @@
+{
+  "name": "RPL Playground",
+  "description": "Interactive 3D programming learning environment for beginner software engineering (SMK RPL) students to explore, interact with, and understand C++ variables and fundamental coding concepts.",
+  "requestFramePermissions": []
+}
