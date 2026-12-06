@@ -17,16 +17,23 @@ import {
 import { VARIABLE_CHALLENGE_MISSIONS } from '@/content/challenges/variable-challenges';
 import { validateChallengeMission } from '@/lib/validation/challenge-validator';
 import {
+  extractSlotSnapshots,
   loadProgressFromStorage,
+  loadSessionFromStorage,
   resetProgressInStorage,
+  resetSessionInStorage,
+  restoreSlotsFromSession,
   saveProgressToStorage,
+  saveSessionToStorage,
 } from '@/lib/storage/progress-storage';
+import { playgroundSound } from '@/lib/audio/sound-engine';
 
 interface PlaygroundStoreState {
   // Navigation & View state
   activeZone: LearningZoneId;
   activeStage: LearningStage;
   viewMode: ViewMode;
+  soundEnabled: boolean;
   isHudCollapsed: boolean;
   isProgressModalOpen: boolean;
 
@@ -48,6 +55,7 @@ interface PlaygroundStoreState {
   setActiveZone: (zone: LearningZoneId) => void;
   setActiveStage: (stage: LearningStage) => void;
   setViewMode: (mode: ViewMode) => void;
+  toggleSound: () => void;
   toggleHudCollapsed: () => void;
   setProgressModalOpen: (open: boolean) => void;
 
@@ -64,36 +72,84 @@ interface PlaygroundStoreState {
   resetAllProgress: () => void;
 }
 
+const initialProgress = loadProgressFromStorage();
+const initialSession = loadSessionFromStorage(initialProgress);
+const initialSlots = restoreSlotsFromSession(cloneInitialSlots(), initialSession.slotSnapshots);
+playgroundSound.setEnabled(initialSession.soundEnabled);
+
+function persistCurrentSession(state: {
+  activeZone: LearningZoneId;
+  activeStage: LearningStage;
+  viewMode: ViewMode;
+  selectedSlotId: VariableSlotId;
+  activeLessonCardIndex: number;
+  activeMissionIndex: number;
+  soundEnabled: boolean;
+  slots: Record<VariableSlotId, VariableSlot>;
+}) {
+  saveSessionToStorage({
+    activeZone: state.activeZone,
+    activeStage: state.activeStage,
+    viewMode: state.viewMode,
+    selectedSlotId: state.selectedSlotId,
+    activeLessonCardIndex: state.activeLessonCardIndex,
+    activeMissionIndex: state.activeMissionIndex,
+    soundEnabled: state.soundEnabled,
+    slotSnapshots: extractSlotSnapshots(state.slots),
+  });
+}
+
 export const usePlaygroundStore = create<PlaygroundStoreState>((set, get) => ({
-  activeZone: 'main-hub',
-  activeStage: 'learn',
-  viewMode: '3d',
+  activeZone: initialSession.activeZone,
+  activeStage: initialSession.activeStage,
+  viewMode: initialSession.viewMode,
+  soundEnabled: initialSession.soundEnabled,
   isHudCollapsed: false,
   isProgressModalOpen: false,
 
-  slots: cloneInitialSlots(),
-  selectedSlotId: 'score',
-  activeLessonCardIndex: 0,
+  slots: initialSlots,
+  selectedSlotId: initialSession.selectedSlotId,
+  activeLessonCardIndex: initialSession.activeLessonCardIndex,
   mutationLog: [],
 
-  activeMissionIndex: 0,
+  activeMissionIndex: initialSession.activeMissionIndex,
   lastValidationResult: null,
 
-  progress: loadProgressFromStorage(),
+  progress: initialProgress,
 
   hydrateProgress: () => {
-    const stored = loadProgressFromStorage();
+    const storedProgress = loadProgressFromStorage();
+    const storedSession = loadSessionFromStorage(storedProgress);
+    const restoredSlots = restoreSlotsFromSession(cloneInitialSlots(), storedSession.slotSnapshots);
+    playgroundSound.setEnabled(storedSession.soundEnabled);
+
     set({
-      progress: stored,
+      activeZone: storedSession.activeZone,
+      activeStage: storedSession.activeStage,
+      viewMode: storedSession.viewMode,
+      soundEnabled: storedSession.soundEnabled,
+      selectedSlotId: storedSession.selectedSlotId,
+      activeLessonCardIndex: storedSession.activeLessonCardIndex,
+      activeMissionIndex: storedSession.activeMissionIndex,
+      slots: restoredSlots,
+      progress: storedProgress,
     });
   },
 
   setActiveZone: (zone) => {
-    const currentProgress = get().progress;
+    const state = get();
+    if (state.activeZone !== zone) {
+      playgroundSound.playPortalEnter(zone === 'variable-lab');
+    } else {
+      playgroundSound.playWoodClick();
+    }
+
     const updatedProgress = saveProgressToStorage({
-      ...currentProgress,
+      ...state.progress,
       lastZone: zone,
     });
+
+    persistCurrentSession({ ...state, activeZone: zone });
     set({
       activeZone: zone,
       progress: updatedProgress,
@@ -101,11 +157,15 @@ export const usePlaygroundStore = create<PlaygroundStoreState>((set, get) => ({
   },
 
   setActiveStage: (stage) => {
-    const currentProgress = get().progress;
+    const state = get();
+    playgroundSound.playWoodClick();
+
     const updatedProgress = saveProgressToStorage({
-      ...currentProgress,
+      ...state.progress,
       lastStage: stage,
     });
+
+    persistCurrentSession({ ...state, activeStage: stage });
     set({
       activeStage: stage,
       lastValidationResult: null,
@@ -113,17 +173,54 @@ export const usePlaygroundStore = create<PlaygroundStoreState>((set, get) => ({
     });
   },
 
-  setViewMode: (mode) => set({ viewMode: mode }),
+  setViewMode: (mode) => {
+    const state = get();
+    if (state.viewMode !== mode) {
+      playgroundSound.playWoodClick();
+    }
+    persistCurrentSession({ ...state, viewMode: mode });
+    set({ viewMode: mode });
+  },
 
-  toggleHudCollapsed: () => set((state) => ({ isHudCollapsed: !state.isHudCollapsed })),
+  toggleSound: () => {
+    const state = get();
+    const nextEnabled = !state.soundEnabled;
+    playgroundSound.setEnabled(nextEnabled);
+    if (nextEnabled) {
+      playgroundSound.playSoundEnabledChime();
+    }
+    persistCurrentSession({ ...state, soundEnabled: nextEnabled });
+    set({ soundEnabled: nextEnabled });
+  },
 
-  setProgressModalOpen: (open) => set({ isProgressModalOpen: open }),
+  toggleHudCollapsed: () => {
+    playgroundSound.playWoodClick();
+    set((state) => ({ isHudCollapsed: !state.isHudCollapsed }));
+  },
 
-  selectSlot: (slotId) => set({ selectedSlotId: slotId }),
+  setProgressModalOpen: (open) => {
+    playgroundSound.playWoodClick();
+    set({ isProgressModalOpen: open });
+  },
+
+  selectSlot: (slotId) => {
+    const state = get();
+    playgroundSound.playStationSelect(slotId);
+    persistCurrentSession({ ...state, selectedSlotId: slotId });
+    set({ selectedSlotId: slotId });
+  },
 
   setActiveLessonCardIndex: (index) => {
+    const state = get();
     const cardsFocus: VariableSlotId[] = ['score', 'speed', 'isPortalReady'];
     const targetSlot = cardsFocus[index] || 'score';
+    playgroundSound.playWoodClick();
+
+    persistCurrentSession({
+      ...state,
+      activeLessonCardIndex: index,
+      selectedSlotId: targetSlot,
+    });
     set({
       activeLessonCardIndex: index,
       selectedSlotId: targetSlot,
@@ -131,12 +228,16 @@ export const usePlaygroundStore = create<PlaygroundStoreState>((set, get) => ({
   },
 
   completeLearnStage: () => {
-    const currentProgress = get().progress;
+    const state = get();
+    playgroundSound.playChallengeSuccess();
+
     const updatedProgress = saveProgressToStorage({
-      ...currentProgress,
+      ...state.progress,
       learnCompleted: true,
       lastStage: 'experiment',
     });
+
+    persistCurrentSession({ ...state, activeStage: 'experiment' });
     set({
       activeStage: 'experiment',
       progress: updatedProgress,
@@ -148,6 +249,23 @@ export const usePlaygroundStore = create<PlaygroundStoreState>((set, get) => ({
     const currentSlot = state.slots[slotId];
     const { updatedSlot, event } = updateVariableSlotValue(currentSlot, rawValue);
 
+    // Tactile sound matched to C++ data type
+    if (updatedSlot.type === 'int' || updatedSlot.type === 'float') {
+      const min = updatedSlot.min ?? 0;
+      const max = updatedSlot.max ?? 100;
+      const ratio = (Number(updatedSlot.value) - min) / Math.max(0.001, max - min);
+      playgroundSound.playValueTick(ratio);
+    } else if (updatedSlot.type === 'string') {
+      playgroundSound.playStringPop();
+    } else if (updatedSlot.type === 'bool') {
+      playgroundSound.playSwitchToggle(Boolean(updatedSlot.value));
+    }
+
+    const nextSlots = {
+      ...state.slots,
+      [slotId]: updatedSlot,
+    };
+
     const newMutationCount = state.progress.experimentMutationsCount + 1;
     const updatedProgress = saveProgressToStorage({
       ...state.progress,
@@ -155,11 +273,14 @@ export const usePlaygroundStore = create<PlaygroundStoreState>((set, get) => ({
       experimentCompleted: state.progress.experimentCompleted || newMutationCount >= 2,
     });
 
+    persistCurrentSession({
+      ...state,
+      slots: nextSlots,
+      selectedSlotId: slotId,
+    });
+
     set({
-      slots: {
-        ...state.slots,
-        [slotId]: updatedSlot,
-      },
+      slots: nextSlots,
       selectedSlotId: slotId,
       mutationLog: [event, ...state.mutationLog].slice(0, 8),
       progress: updatedProgress,
@@ -170,29 +291,58 @@ export const usePlaygroundStore = create<PlaygroundStoreState>((set, get) => ({
     const state = get();
     const currentSlot = state.slots[slotId];
     const { updatedSlot, event } = updateVariableSlotName(currentSlot, newName);
+    playgroundSound.playWoodClick();
+
+    const nextSlots = {
+      ...state.slots,
+      [slotId]: updatedSlot,
+    };
+
+    persistCurrentSession({
+      ...state,
+      slots: nextSlots,
+      selectedSlotId: slotId,
+    });
 
     set({
-      slots: {
-        ...state.slots,
-        [slotId]: updatedSlot,
-      },
+      slots: nextSlots,
       selectedSlotId: slotId,
       mutationLog: [event, ...state.mutationLog].slice(0, 8),
     });
   },
 
-  resetSimulatorSlots: () =>
+  resetSimulatorSlots: () => {
+    const state = get();
+    playgroundSound.playResetWhoosh();
+    const freshSlots = cloneInitialSlots();
+
+    persistCurrentSession({
+      ...state,
+      slots: freshSlots,
+    });
+
     set({
-      slots: cloneInitialSlots(),
+      slots: freshSlots,
       mutationLog: [],
       lastValidationResult: null,
-    }),
+    });
+  },
 
   setActiveMissionIndex: (index) => {
+    const state = get();
     const mission = VARIABLE_CHALLENGE_MISSIONS[index];
+    const nextSlot = mission ? mission.targetSlotId : 'score';
+    playgroundSound.playWoodClick();
+
+    persistCurrentSession({
+      ...state,
+      activeMissionIndex: index,
+      selectedSlotId: nextSlot,
+    });
+
     set({
       activeMissionIndex: index,
-      selectedSlotId: mission ? mission.targetSlotId : 'score',
+      selectedSlotId: nextSlot,
       lastValidationResult: null,
     });
   },
@@ -201,6 +351,12 @@ export const usePlaygroundStore = create<PlaygroundStoreState>((set, get) => ({
     const state = get();
     const mission = VARIABLE_CHALLENGE_MISSIONS[state.activeMissionIndex];
     const result = validateChallengeMission(mission, state.slots);
+
+    if (result.passed) {
+      playgroundSound.playChallengeSuccess();
+    } else {
+      playgroundSound.playChallengeFail();
+    }
 
     let updatedProgress = state.progress;
     if (result.passed) {
@@ -221,9 +377,19 @@ export const usePlaygroundStore = create<PlaygroundStoreState>((set, get) => ({
   },
 
   resetAllProgress: () => {
+    const state = get();
+    playgroundSound.playResetWhoosh();
     const freshProgress = resetProgressInStorage();
+    const freshSession = resetSessionInStorage({
+      soundEnabled: state.soundEnabled,
+      viewMode: state.viewMode,
+    });
+    const freshSlots = cloneInitialSlots();
+
     set({
-      slots: cloneInitialSlots(),
+      activeZone: freshSession.activeZone,
+      activeStage: freshSession.activeStage,
+      slots: freshSlots,
       selectedSlotId: 'score',
       activeLessonCardIndex: 0,
       activeMissionIndex: 0,
@@ -233,3 +399,4 @@ export const usePlaygroundStore = create<PlaygroundStoreState>((set, get) => ({
     });
   },
 }));
+

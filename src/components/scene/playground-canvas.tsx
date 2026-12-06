@@ -29,6 +29,7 @@ export const PlaygroundCanvas: React.FC<{
 }> = ({ onLockedPortalClick }) => {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
+  const [isContextLost, setIsContextLost] = useState<boolean>(false);
 
   const activeZone = usePlaygroundStore((s) => s.activeZone);
   const slots = usePlaygroundStore((s) => s.slots);
@@ -149,8 +150,8 @@ export const PlaygroundCanvas: React.FC<{
     const sunKeyLight = new THREE.DirectionalLight(0xffe8bf, 2.45);
     sunKeyLight.position.set(-13.5, 11.5, 3.5);
     sunKeyLight.castShadow = !isSoftwareGl;
-    sunKeyLight.shadow.mapSize.width = 2048;
-    sunKeyLight.shadow.mapSize.height = 2048;
+    sunKeyLight.shadow.mapSize.width = 1024;
+    sunKeyLight.shadow.mapSize.height = 1024;
     sunKeyLight.shadow.camera.near = 1;
     sunKeyLight.shadow.camera.far = 45;
     const d = 13.5;
@@ -326,6 +327,51 @@ export const PlaygroundCanvas: React.FC<{
     const clock = new THREE.Clock();
     let frameId = 0;
     let isDisposed = false;
+    let isPaused = document.hidden;
+
+    const scheduleNextFrame = () => {
+      if (isDisposed || isPaused) return;
+      if (isSoftwareGl) {
+        afterDraw(tick);
+      } else {
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    const stopLoop = () => {
+      cancelAnimationFrame(frameId);
+      clearTimeout(frameId);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        isPaused = true;
+        stopLoop();
+      } else if (!isDisposed) {
+        isPaused = false;
+        clock.getDelta(); // Flush huge delta accumulated while hidden
+        tick();
+      }
+    };
+
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      isPaused = true;
+      stopLoop();
+      setIsContextLost(true);
+    };
+
+    const handleContextRestored = () => {
+      if (isDisposed) return;
+      setIsContextLost(false);
+      isPaused = false;
+      clock.getDelta();
+      tick();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    domElem.addEventListener('webglcontextlost', handleContextLost);
+    domElem.addEventListener('webglcontextrestored', handleContextRestored);
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -336,7 +382,7 @@ export const PlaygroundCanvas: React.FC<{
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
       const poll = () => {
-        if (isDisposed) return;
+        if (isDisposed || isPaused) return;
         const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
         if (state === gl.UNSIGNALED) {
           frameId = window.setTimeout(poll, 5);
@@ -349,7 +395,7 @@ export const PlaygroundCanvas: React.FC<{
     }
 
     function tick() {
-      if (isDisposed) return;
+      if (isDisposed || isPaused) return;
       const delta = Math.min(clock.getDelta(), 0.1);
       const elapsed = clock.getElapsedTime();
 
@@ -423,19 +469,19 @@ export const PlaygroundCanvas: React.FC<{
         renderer.render(scene, camera);
       }
 
-      if (isSoftwareGl) {
-        afterDraw(tick);
-      } else {
-        frameId = requestAnimationFrame(tick);
-      }
+      scheduleNextFrame();
     }
 
-    tick();
+    if (!isPaused) {
+      tick();
+    }
 
     return () => {
       isDisposed = true;
-      cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      stopLoop();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      domElem.removeEventListener('webglcontextlost', handleContextLost);
+      domElem.removeEventListener('webglcontextrestored', handleContextRestored);
       window.removeEventListener('resize', handleResize);
       resizeObserver?.disconnect();
       controls.removeEventListener('start', onControlStart);
@@ -453,7 +499,10 @@ export const PlaygroundCanvas: React.FC<{
   }, []);
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#99c0b8]">
+    <div
+      data-testid="playground-canvas"
+      className="relative w-full h-full overflow-hidden bg-[#99c0b8]"
+    >
       <div ref={canvasMountRef} className="w-full h-full" />
 
       {/* Warm Tactile Park Signpost Context HUD */}
@@ -480,6 +529,18 @@ export const PlaygroundCanvas: React.FC<{
       {hoveredLabel && (
         <div className="pointer-events-none absolute top-4 right-4 z-10 bg-[#FFF8E7] border-2 border-[#3D2E24] shadow-[3px_3px_0px_#3D2E24] px-4 py-2 rounded-xl text-xs font-bold text-[#251D18]">
           {hoveredLabel}
+        </div>
+      )}
+
+      {/* Calm WebGL Context Recovery Notice */}
+      {isContextLost && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#FAF5EC]/85 p-4">
+          <div className="max-w-sm bg-[#FFF8E7] border-2 border-[#3D2E24] shadow-[4px_4px_0px_#3D2E24] rounded-2xl p-4 text-center flex flex-col gap-2">
+            <p className="text-sm font-bold text-[#251D18]">Memulihkan Tampilan 3D...</p>
+            <p className="text-xs text-[#5C4738]">
+              Grafis WebGL sedang beristirahat sejenak. Progres dan posisimu tetap aman tersimpan!
+            </p>
+          </div>
         </div>
       )}
     </div>

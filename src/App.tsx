@@ -8,6 +8,7 @@ import { ChallengeStagePanel } from '@/features/variable-lab/components/challeng
 import { ProgressModal } from '@/features/progress/progress-modal';
 import { usePlaygroundStore } from '@/hooks/use-playground-store';
 import { detectWebGLCapability } from '@/lib/webgl/webgl-detector';
+import { playgroundSound } from '@/lib/audio/sound-engine';
 import { LearningStage } from '@/types/learning';
 import {
   ArrowRight,
@@ -41,13 +42,18 @@ export function App() {
   }, [hydrateProgress, setViewMode]);
 
   const handleLockedPortalClick = (portalTitle: string) => {
+    playgroundSound.playLockedTap();
     setRoadmapNotice(
       `Wahana "${portalTitle}" adalah bagian dari pengembangan selanjutnya di RPL Playground. Yuk mulai petualanganmu di Rumah Pohon beratap merah: 01. VARIABLE LAB!`
     );
   };
 
   return (
-    <div className="flex flex-col w-screen h-screen overflow-hidden bg-[#FAF5EC] text-[#251D18]">
+    <div
+      data-zone={activeZone}
+      data-stage={activeStage}
+      className="flex flex-col w-screen h-screen overflow-hidden bg-[#FAF5EC] text-[#251D18]"
+    >
       {/* Top 3-Zone Navigation Bar */}
       <TopNavbar />
 
@@ -68,7 +74,10 @@ export function App() {
                 <span>Papan Informasi Taman</span>
                 <button
                   type="button"
-                  onClick={() => setRoadmapNotice(null)}
+                  onClick={() => {
+                    playgroundSound.playWoodClick();
+                    setRoadmapNotice(null);
+                  }}
                   className="text-[#5C4738] hover:text-[#251D18] cursor-pointer"
                 >
                   Tutup

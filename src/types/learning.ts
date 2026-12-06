@@ -69,3 +69,25 @@ export interface ProgressRecordV1 {
   completedChallengeIds: string[];
   updatedAt: string;
 }
+
+export interface PersistedSlotSnapshot {
+  name: string;
+  value: number | string | boolean;
+  previousValue: number | string | boolean | null;
+  historyCount: number;
+  lastExplanation?: string;
+}
+
+export interface SessionStateV1 {
+  version: 1;
+  activeZone: LearningZoneId;
+  activeStage: LearningStage;
+  viewMode: ViewMode;
+  selectedSlotId: VariableSlotId;
+  activeLessonCardIndex: number;
+  activeMissionIndex: number;
+  soundEnabled: boolean;
+  slotSnapshots: Partial<Record<VariableSlotId, PersistedSlotSnapshot>>;
+  updatedAt: string;
+}
+

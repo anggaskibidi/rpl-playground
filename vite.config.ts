@@ -9,6 +9,9 @@ export default defineConfig({
     host: '0.0.0.0',
     allowedHosts: true,
     hmr: false,
+    watch: {
+      ignored: ['**/.playwright-cli/**', '**/.aistudio/**', '**/docs/**', '**/dist/**'],
+    },
   },
   plugins: [react(), tailwindcss()],
   resolve: {

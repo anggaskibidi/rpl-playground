@@ -1,12 +1,15 @@
 import React from 'react';
+import { Volume2, VolumeX } from 'lucide-react';
 import { usePlaygroundStore } from '@/hooks/use-playground-store';
 
 export const TopNavbar: React.FC = () => {
   const activeZone = usePlaygroundStore((s) => s.activeZone);
   const viewMode = usePlaygroundStore((s) => s.viewMode);
+  const soundEnabled = usePlaygroundStore((s) => s.soundEnabled);
   const progress = usePlaygroundStore((s) => s.progress);
   const setActiveZone = usePlaygroundStore((s) => s.setActiveZone);
   const setViewMode = usePlaygroundStore((s) => s.setViewMode);
+  const toggleSound = usePlaygroundStore((s) => s.toggleSound);
   const setProgressModalOpen = usePlaygroundStore((s) => s.setProgressModalOpen);
 
   const completedStepsCount =
@@ -15,7 +18,7 @@ export const TopNavbar: React.FC = () => {
     progress.completedChallengeIds.length;
 
   return (
-    <header className="flex items-center justify-between gap-8 px-6 py-3 bg-[#FAF5EC] border-b-2 border-[#3D2E24] shrink-0 z-20">
+    <header className="flex items-center justify-between gap-6 px-6 py-3 bg-[#FAF5EC] border-b-2 border-[#3D2E24] shrink-0 z-20">
       {/* Zone 1: Single text element wordmark */}
       <button
         type="button"
@@ -25,8 +28,8 @@ export const TopNavbar: React.FC = () => {
         RPL Playground
       </button>
 
-      {/* Zone 2: 4 clean single-line text navigation links */}
-      <nav className="flex items-center gap-6 text-sm font-semibold text-[#6B5344] overflow-x-auto">
+      {/* Zone 2: Clean single-line text navigation & audio control */}
+      <nav className="flex items-center gap-5 text-sm font-semibold text-[#6B5344] overflow-x-auto">
         <button
           type="button"
           onClick={() => setActiveZone('main-hub')}
@@ -66,6 +69,24 @@ export const TopNavbar: React.FC = () => {
         >
           Progres ({completedStepsCount}/5)
         </button>
+
+        <button
+          type="button"
+          data-testid="sound-toggle"
+          aria-pressed={soundEnabled}
+          onClick={toggleSound}
+          title={soundEnabled ? 'Matikan efek suara' : 'Nyalakan efek suara'}
+          className={`flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            soundEnabled ? 'text-[#251D18] hover:text-[#D94E64]' : 'text-[#8C7A6B] hover:text-[#251D18]'
+          }`}
+        >
+          {soundEnabled ? (
+            <Volume2 className="w-4 h-4 shrink-0 text-[#3A873E]" />
+          ) : (
+            <VolumeX className="w-4 h-4 shrink-0 text-[#8C7A6B]" />
+          )}
+          <span>{soundEnabled ? 'Suara: Nyala' : 'Suara: Mati'}</span>
+        </button>
       </nav>
 
       {/* Zone 3: 1 primary action */}
@@ -91,3 +112,4 @@ export const TopNavbar: React.FC = () => {
     </header>
   );
 };
+

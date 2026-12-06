@@ -436,6 +436,8 @@ export function buildVariableLabScene(
     group.add(stationGroup);
   });
 
+  const activeLabelTextures = new Map<VariableSlotId, THREE.Texture>();
+
   const syncWithSlots = (
     slots: Record<VariableSlotId, VariableSlot>,
     selectedSlotId: VariableSlotId
@@ -476,11 +478,12 @@ export function buildVariableLabScene(
       if (ref.lastTextureKey !== textureKey) {
         ref.lastTextureKey = textureKey;
         const newTex = createCapsuleLabelTexture(slot, isSelected, maxAnisotropy);
-        disposableTextures.push(newTex);
-        const labelMat = ref.labelBoard.material as THREE.MeshBasicMaterial;
-        if (labelMat.map) {
-          labelMat.map.dispose();
+        const prevTex = activeLabelTextures.get(slotId);
+        if (prevTex) {
+          prevTex.dispose();
         }
+        activeLabelTextures.set(slotId, newTex);
+        const labelMat = ref.labelBoard.material as THREE.MeshBasicMaterial;
         labelMat.map = newTex;
         labelMat.needsUpdate = true;
       }
@@ -540,6 +543,8 @@ export function buildVariableLabScene(
     disposableGeometries.forEach((g) => g.dispose());
     disposableMaterials.forEach((m) => m.dispose());
     disposableTextures.forEach((t) => t.dispose());
+    activeLabelTextures.forEach((t) => t.dispose());
+    activeLabelTextures.clear();
   };
 
   return {
