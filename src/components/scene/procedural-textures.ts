@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { VariableSlot } from '@/types/learning';
+import { LogicEvaluationResult, VariableSlot } from '@/types/learning';
 import { formatCppLiteral } from '@/features/variable-lab/variable-simulator';
 
 /**
@@ -63,6 +63,113 @@ export function createCapsuleLabelTexture(
       canvas.width / 2,
       217
     );
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = maxAnisotropy;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/**
+ * Generates the main overhead wooden condition board for 02. Logic Lab.
+ */
+export function createLogicGateSignTexture(
+  evalResult: LogicEvaluationResult,
+  maxAnisotropy = 4
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 240;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const isTrue = evalResult.finalResult;
+    const bannerColor = isTrue ? '#3a873e' : '#e6586e';
+
+    ctx.fillStyle = '#fffdf9';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = bannerColor;
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, canvas.width - 14, canvas.height - 14);
+
+    ctx.fillStyle = bannerColor;
+    ctx.fillRect(14, 14, canvas.width - 28, 52);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 24px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      isTrue ? 'KONDISI: TRUE  ->  JALUR IF (ORANYE)' : 'KONDISI: FALSE  ->  JALUR ELSE (TOSKA)',
+      canvas.width / 2,
+      48
+    );
+
+    // Dark code strip showing live C++ condition
+    ctx.fillStyle = '#231b16';
+    ctx.fillRect(28, 86, canvas.width - 56, 64);
+
+    ctx.fillStyle = '#fde68a';
+    ctx.font = 'bold 26px "JetBrains Mono", monospace';
+    ctx.fillText(`if (${evalResult.cppCondition})`, canvas.width / 2, 128);
+
+    // Sub-evaluations for Left & Right operands
+    ctx.fillStyle = '#5c4738';
+    ctx.font = 'bold 22px "JetBrains Mono", monospace';
+    ctx.fillText(
+      `Kiri: ${evalResult.leftResult}   |   Kanan: ${evalResult.rightResult}   =>   ${evalResult.activeBranch.toUpperCase()}`,
+      canvas.width / 2,
+      194
+    );
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = maxAnisotropy;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/**
+ * Generates compact tactile park pedestal signs for Logic Lab interactive stations & slide exits.
+ */
+export function createLogicPedestalSignTexture(
+  kicker: string,
+  valueText: string,
+  subLabel: string,
+  accentHex: string,
+  maxAnisotropy = 4
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 224;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.fillStyle = '#faf5ec';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 12;
+    ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(12, 12, canvas.width - 24, 44);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 20px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(kicker, canvas.width / 2, 41);
+
+    ctx.fillStyle = '#251d18';
+    ctx.font = 'bold 46px "JetBrains Mono", monospace';
+    ctx.fillText(valueText, canvas.width / 2, 124);
+
+    ctx.fillStyle = '#5c4738';
+    ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+    ctx.fillText(subLabel, canvas.width / 2, 180);
   }
 
   const texture = new THREE.CanvasTexture(canvas);

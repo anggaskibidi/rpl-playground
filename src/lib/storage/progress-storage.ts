@@ -1,6 +1,9 @@
 import {
+  ComparisonOperator,
   LearningStage,
   LearningZoneId,
+  LogicLabState,
+  LogicalOperator,
   PersistedSlotSnapshot,
   ProgressRecordV1,
   SessionStateV1,
@@ -8,11 +11,14 @@ import {
   VariableSlotId,
   ViewMode,
 } from '@/types/learning';
+import { clampHeight, createDefaultLogicState } from '@/features/logic-lab/logic-evaluator';
 
 export const PROGRESS_STORAGE_KEY = 'rpl-playground:progress:v1';
 export const SESSION_STORAGE_KEY = 'rpl-playground:session:v1';
 
 const VALID_SLOT_IDS: VariableSlotId[] = ['score', 'speed', 'playerName', 'isPortalReady'];
+const VALID_COMP_OPS: ComparisonOperator[] = ['>=', '>', '<', '=='];
+const VALID_LOGIC_OPS: LogicalOperator[] = ['&&', '||'];
 
 export function createDefaultProgress(): ProgressRecordV1 {
   return {
@@ -23,6 +29,10 @@ export function createDefaultProgress(): ProgressRecordV1 {
     experimentCompleted: false,
     experimentMutationsCount: 0,
     completedChallengeIds: [],
+    logicLearnCompleted: false,
+    logicExperimentCompleted: false,
+    logicExperimentMutationsCount: 0,
+    completedLogicChallengeIds: [],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -36,6 +46,9 @@ export function createDefaultSession(): SessionStateV1 {
     selectedSlotId: 'score',
     activeLessonCardIndex: 0,
     activeMissionIndex: 0,
+    activeLogicLessonIndex: 0,
+    activeLogicMissionIndex: 0,
+    logicState: createDefaultLogicState(),
     soundEnabled: true,
     slotSnapshots: {},
     updatedAt: new Date().toISOString(),
@@ -43,7 +56,7 @@ export function createDefaultSession(): SessionStateV1 {
 }
 
 function isValidZone(val: unknown): val is LearningZoneId {
-  return val === 'main-hub' || val === 'variable-lab';
+  return val === 'main-hub' || val === 'variable-lab' || val === 'logic-lab';
 }
 
 function isValidStage(val: unknown): val is LearningStage {
@@ -56,6 +69,35 @@ function isValidViewMode(val: unknown): val is ViewMode {
 
 function isValidSlotId(val: unknown): val is VariableSlotId {
   return typeof val === 'string' && VALID_SLOT_IDS.includes(val as VariableSlotId);
+}
+
+function sanitizeLogicState(raw: unknown): LogicLabState {
+  const defaults = createDefaultLogicState();
+  if (!raw || typeof raw !== 'object') return defaults;
+  const candidate = raw as Partial<LogicLabState>;
+
+  return {
+    tinggiBadan:
+      typeof candidate.tinggiBadan === 'number'
+        ? clampHeight(candidate.tinggiBadan)
+        : defaults.tinggiBadan,
+    batasTinggi:
+      typeof candidate.batasTinggi === 'number' && Number.isFinite(candidate.batasTinggi)
+        ? Math.max(90, Math.min(150, Math.round(candidate.batasTinggi)))
+        : defaults.batasTinggi,
+    comparisonOp: VALID_COMP_OPS.includes(candidate.comparisonOp as ComparisonOperator)
+      ? (candidate.comparisonOp as ComparisonOperator)
+      : defaults.comparisonOp,
+    punyaTiket:
+      typeof candidate.punyaTiket === 'boolean' ? candidate.punyaTiket : defaults.punyaTiket,
+    logicalOp: VALID_LOGIC_OPS.includes(candidate.logicalOp as LogicalOperator)
+      ? (candidate.logicalOp as LogicalOperator)
+      : defaults.logicalOp,
+    negateTicket:
+      typeof candidate.negateTicket === 'boolean'
+        ? candidate.negateTicket
+        : defaults.negateTicket,
+  };
 }
 
 /**
@@ -91,6 +133,18 @@ export function loadProgressFromStorage(): ProgressRecordV1 {
           : 0,
       completedChallengeIds: Array.isArray(parsed.completedChallengeIds)
         ? parsed.completedChallengeIds.filter((item): item is string => typeof item === 'string')
+        : [],
+      logicLearnCompleted: Boolean(parsed.logicLearnCompleted),
+      logicExperimentCompleted: Boolean(parsed.logicExperimentCompleted),
+      logicExperimentMutationsCount:
+        typeof parsed.logicExperimentMutationsCount === 'number' &&
+        parsed.logicExperimentMutationsCount >= 0
+          ? parsed.logicExperimentMutationsCount
+          : 0,
+      completedLogicChallengeIds: Array.isArray(parsed.completedLogicChallengeIds)
+        ? parsed.completedLogicChallengeIds.filter(
+            (item): item is string => typeof item === 'string'
+          )
         : [],
       updatedAt:
         typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
@@ -231,6 +285,19 @@ export function loadSessionFromStorage(fallbackProgress?: ProgressRecordV1): Ses
         parsed.activeMissionIndex <= 2
           ? Math.floor(parsed.activeMissionIndex)
           : 0,
+      activeLogicLessonIndex:
+        typeof parsed.activeLogicLessonIndex === 'number' &&
+        parsed.activeLogicLessonIndex >= 0 &&
+        parsed.activeLogicLessonIndex <= 2
+          ? Math.floor(parsed.activeLogicLessonIndex)
+          : 0,
+      activeLogicMissionIndex:
+        typeof parsed.activeLogicMissionIndex === 'number' &&
+        parsed.activeLogicMissionIndex >= 0 &&
+        parsed.activeLogicMissionIndex <= 2
+          ? Math.floor(parsed.activeLogicMissionIndex)
+          : 0,
+      logicState: sanitizeLogicState(parsed.logicState),
       soundEnabled: typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true,
       slotSnapshots: sanitizeSlotSnapshots(parsed.slotSnapshots),
       updatedAt:
@@ -355,4 +422,5 @@ export function resetSessionInStorage(preserve?: {
 
   return fresh;
 }
+
 

@@ -390,16 +390,16 @@ export function buildMainHubScene(maxAnisotropy = 4): MainHubSceneRig {
   tealSlide.rotation.y = Math.PI / 9;
   logicComplex.add(tealSlide);
 
-  // Grounded Wooden Signpost for 02. Logic Lab
+  // Grounded Wooden Signpost for 02. Logic Lab (Unlocked!)
   const logicTex = createHubPortalSignTexture(
     '02. LOGIC LAB',
-    'Percabangan If-Else (Segera)',
+    'Klik untuk Masuk Wahana If-Else',
     '#f58a24',
-    false,
+    true,
     maxAnisotropy
   );
   disposableTextures.push(logicTex);
-  const logicSignpost = buildGroundSignpost(tracker, logicTex, woodPostMat, 1.55, 0.6);
+  const logicSignpost = buildGroundSignpost(tracker, logicTex, woodPostMat, 1.72, 0.68);
   logicSignpost.position.set(0.35, 0, 2.35);
   logicComplex.add(logicSignpost);
 
@@ -410,8 +410,8 @@ export function buildMainHubScene(maxAnisotropy = 4): MainHubSceneRig {
   logicHitbox.position.set(0.6, 2.3, 0.6);
   logicHitbox.userData = {
     interactiveType: 'hub-portal',
-    actionId: 'locked-logic-lab',
-    isUnlocked: false,
+    actionId: 'enter-logic-lab',
+    isUnlocked: true,
     title: '02. LOGIC LAB',
   };
   logicComplex.add(logicHitbox);

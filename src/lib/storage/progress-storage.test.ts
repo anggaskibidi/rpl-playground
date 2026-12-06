@@ -52,6 +52,16 @@ describe('Session Persistence & Sound Engine Safety', () => {
       selectedSlotId: 'playerName',
       activeLessonCardIndex: 2,
       activeMissionIndex: 1,
+      activeLogicLessonIndex: 1,
+      activeLogicMissionIndex: 2,
+      logicState: {
+        tinggiBadan: 135,
+        batasTinggi: 120,
+        comparisonOp: '>=',
+        punyaTiket: false,
+        logicalOp: '||',
+        negateTicket: true,
+      },
       soundEnabled: false,
       slotSnapshots: extractSlotSnapshots(slots),
     });
@@ -62,6 +72,12 @@ describe('Session Persistence & Sound Engine Safety', () => {
     expect(loaded.selectedSlotId).toBe('playerName');
     expect(loaded.activeLessonCardIndex).toBe(2);
     expect(loaded.activeMissionIndex).toBe(1);
+    expect(loaded.activeLogicLessonIndex).toBe(1);
+    expect(loaded.activeLogicMissionIndex).toBe(2);
+    expect(loaded.logicState.tinggiBadan).toBe(135);
+    expect(loaded.logicState.logicalOp).toBe('||');
+    expect(loaded.logicState.punyaTiket).toBe(false);
+    expect(loaded.logicState.negateTicket).toBe(true);
     expect(loaded.soundEnabled).toBe(false);
 
     const restoredSlots = restoreSlotsFromSession(cloneInitialSlots(), loaded.slotSnapshots);
@@ -79,6 +95,8 @@ describe('Session Persistence & Sound Engine Safety', () => {
     const fallback = loadSessionFromStorage();
     expect(fallback.activeZone).toBe('main-hub');
     expect(fallback.soundEnabled).toBe(true);
+    expect(fallback.logicState.tinggiBadan).toBe(135);
+    expect(fallback.logicState.logicalOp).toBe('&&');
 
     const restored = restoreSlotsFromSession(cloneInitialSlots(), {
       score: {

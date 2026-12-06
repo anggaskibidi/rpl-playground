@@ -15,7 +15,10 @@ export const TopNavbar: React.FC = () => {
   const completedStepsCount =
     (progress.learnCompleted ? 1 : 0) +
     (progress.experimentCompleted ? 1 : 0) +
-    progress.completedChallengeIds.length;
+    progress.completedChallengeIds.length +
+    (progress.logicLearnCompleted ? 1 : 0) +
+    (progress.logicExperimentCompleted ? 1 : 0) +
+    progress.completedLogicChallengeIds.length;
 
   return (
     <header className="flex items-center justify-between gap-6 px-6 py-3 bg-[#FAF5EC] border-b-2 border-[#3D2E24] shrink-0 z-20">
@@ -56,6 +59,18 @@ export const TopNavbar: React.FC = () => {
 
         <button
           type="button"
+          onClick={() => setActiveZone('logic-lab')}
+          className={`transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            activeZone === 'logic-lab'
+              ? 'text-[#D97706] underline underline-offset-8 decoration-2'
+              : 'hover:text-[#251D18]'
+          }`}
+        >
+          02. Logic Lab
+        </button>
+
+        <button
+          type="button"
           onClick={() => setViewMode(viewMode === '3d' ? '2d' : '3d')}
           className="hover:text-[#251D18] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
@@ -67,7 +82,7 @@ export const TopNavbar: React.FC = () => {
           onClick={() => setProgressModalOpen(true)}
           className="hover:text-[#251D18] transition-colors whitespace-nowrap shrink-0 font-mono cursor-pointer"
         >
-          Progres ({completedStepsCount}/5)
+          Progres ({completedStepsCount}/10)
         </button>
 
         <button
@@ -112,4 +127,5 @@ export const TopNavbar: React.FC = () => {
     </header>
   );
 };
+
 

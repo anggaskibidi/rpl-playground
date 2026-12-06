@@ -15,6 +15,10 @@ import {
   CAPSULE_WORLD_POSITIONS,
   VariableLabSceneRig,
 } from '@/features/variable-lab/scene/variable-capsule-builder';
+import {
+  buildLogicLabScene,
+  LogicLabSceneRig,
+} from '@/features/logic-lab/scene/logic-lab-builder';
 import { VariableSlotId } from '@/types/learning';
 
 // Pre-allocated math helpers outside render loop to guarantee zero GC allocations per frame
@@ -34,8 +38,11 @@ export const PlaygroundCanvas: React.FC<{
   const activeZone = usePlaygroundStore((s) => s.activeZone);
   const slots = usePlaygroundStore((s) => s.slots);
   const selectedSlotId = usePlaygroundStore((s) => s.selectedSlotId);
+  const logicState = usePlaygroundStore((s) => s.logicState);
+  const logicLaunchTick = usePlaygroundStore((s) => s.logicLaunchTick);
   const setActiveZone = usePlaygroundStore((s) => s.setActiveZone);
   const selectSlot = usePlaygroundStore((s) => s.selectSlot);
+  const updateLogicState = usePlaygroundStore((s) => s.updateLogicState);
 
   const activeZoneRef = useRef(activeZone);
   activeZoneRef.current = activeZone;
@@ -46,12 +53,17 @@ export const PlaygroundCanvas: React.FC<{
   const selectSlotRef = useRef(selectSlot);
   selectSlotRef.current = selectSlot;
 
+  const updateLogicStateRef = useRef(updateLogicState);
+  updateLogicStateRef.current = updateLogicState;
+
   const onLockedPortalClickRef = useRef(onLockedPortalClick);
   onLockedPortalClickRef.current = onLockedPortalClick;
 
   const variableLabRigRef = useRef<VariableLabSceneRig | null>(null);
+  const logicLabRigRef = useRef<LogicLabSceneRig | null>(null);
   const hubGroupRef = useRef<THREE.Group | null>(null);
   const labGroupRef = useRef<THREE.Group | null>(null);
+  const logicGroupRef = useRef<THREE.Group | null>(null);
   const isCameraTransitioningRef = useRef<boolean>(true);
   const targetZoomRef = useRef<number>(1.04);
 
@@ -64,13 +76,23 @@ export const PlaygroundCanvas: React.FC<{
       targetZoomRef.current = 1.04;
       if (hubGroupRef.current) hubGroupRef.current.visible = true;
       if (labGroupRef.current) labGroupRef.current.visible = false;
-    } else {
+      if (logicGroupRef.current) logicGroupRef.current.visible = false;
+    } else if (activeZone === 'variable-lab') {
       const [capX, , capZ] = CAPSULE_WORLD_POSITIONS[selectedSlotId] || [0, 0, -0.5];
       _targetCameraPos.set(capX * 0.65 + 6.5, 9.2, 14.5);
       _targetLookAt.set(capX * 0.75, 1.6, capZ);
       targetZoomRef.current = 1.5;
       if (hubGroupRef.current) hubGroupRef.current.visible = false;
       if (labGroupRef.current) labGroupRef.current.visible = true;
+      if (logicGroupRef.current) logicGroupRef.current.visible = false;
+    } else {
+      // 02. Logic Lab: crisp front-isometric framing of Twin-Slide Bridge + 3 Grounded Pedestals
+      _targetCameraPos.set(6.2, 11.4, 16.5);
+      _targetLookAt.set(0.0, 1.85, 0.45);
+      targetZoomRef.current = 0.94;
+      if (hubGroupRef.current) hubGroupRef.current.visible = false;
+      if (labGroupRef.current) labGroupRef.current.visible = false;
+      if (logicGroupRef.current) logicGroupRef.current.visible = true;
     }
     isCameraTransitioningRef.current = true;
   }, [activeZone, selectedSlotId]);
@@ -80,6 +102,18 @@ export const PlaygroundCanvas: React.FC<{
       variableLabRigRef.current.syncWithSlots(slots, selectedSlotId);
     }
   }, [slots, selectedSlotId]);
+
+  useEffect(() => {
+    if (logicLabRigRef.current) {
+      logicLabRigRef.current.syncWithLogicState(logicState);
+    }
+  }, [logicState]);
+
+  useEffect(() => {
+    if (logicLaunchTick > 0 && logicLabRigRef.current) {
+      logicLabRigRef.current.triggerMarbleLaunch();
+    }
+  }, [logicLaunchTick]);
 
   useEffect(() => {
     const container = canvasMountRef.current;
@@ -184,16 +218,21 @@ export const PlaygroundCanvas: React.FC<{
       isSoftwareGl,
       maxAnisotropy
     );
+    const logicLabRig = buildLogicLabScene(initialStore.logicState, maxAnisotropy);
 
     mainHubRig.group.visible = initialStore.activeZone === 'main-hub';
     variableLabRig.group.visible = initialStore.activeZone === 'variable-lab';
+    logicLabRig.group.visible = initialStore.activeZone === 'logic-lab';
 
     scene.add(mainHubRig.group);
     scene.add(variableLabRig.group);
+    scene.add(logicLabRig.group);
 
     hubGroupRef.current = mainHubRig.group;
     labGroupRef.current = variableLabRig.group;
+    logicGroupRef.current = logicLabRig.group;
     variableLabRigRef.current = variableLabRig;
+    logicLabRigRef.current = logicLabRig;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = !isSoftwareGl;
@@ -231,10 +270,11 @@ export const PlaygroundCanvas: React.FC<{
     const raycaster = new THREE.Raycaster();
     let lastHoverCheck = 0;
 
-    const getActiveClickables = () =>
-      activeZoneRef.current === 'main-hub'
-        ? mainHubRig.clickables
-        : variableLabRig.clickables;
+    const getActiveClickables = () => {
+      if (activeZoneRef.current === 'main-hub') return mainHubRig.clickables;
+      if (activeZoneRef.current === 'variable-lab') return variableLabRig.clickables;
+      return logicLabRig.clickables;
+    };
 
     const updateNdcPointer = (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -257,11 +297,13 @@ export const PlaygroundCanvas: React.FC<{
         if (data.interactiveType === 'hub-portal') {
           setHoveredLabel(
             data.isUnlocked
-              ? `Klik Rumah Pohon untuk masuk ke ${data.title}`
+              ? `Klik wahana untuk masuk ke ${data.title}`
               : `${data.title} (Segera Hadir di Roadmap)`
           );
         } else if (data.interactiveType === 'variable-capsule') {
           setHoveredLabel(`Klik untuk memilih wahana variabel: ${data.slotId}`);
+        } else if (data.interactiveType === 'logic-control') {
+          setHoveredLabel(String(data.label || 'Klik untuk mengubah kondisi logika'));
         }
       } else {
         renderer.domElement.style.cursor = 'grab';
@@ -287,12 +329,26 @@ export const PlaygroundCanvas: React.FC<{
         if (data.interactiveType === 'hub-portal') {
           if (data.isUnlocked && data.actionId === 'enter-variable-lab') {
             setActiveZoneRef.current('variable-lab');
+          } else if (data.isUnlocked && data.actionId === 'enter-logic-lab') {
+            setActiveZoneRef.current('logic-lab');
           } else {
             onLockedPortalClickRef.current(data.title);
           }
         } else if (data.interactiveType === 'variable-capsule') {
           selectSlotRef.current(data.slotId as VariableSlotId);
           isCameraTransitioningRef.current = true;
+        } else if (data.interactiveType === 'logic-control') {
+          const currentLogic = usePlaygroundStore.getState().logicState;
+          if (data.controlId === 'height') {
+            const nextH = currentLogic.tinggiBadan + 15 > 155 ? 95 : currentLogic.tinggiBadan + 15;
+            updateLogicStateRef.current({ tinggiBadan: nextH });
+          } else if (data.controlId === 'operator') {
+            updateLogicStateRef.current({
+              logicalOp: currentLogic.logicalOp === '&&' ? '||' : '&&',
+            });
+          } else if (data.controlId === 'ticket') {
+            updateLogicStateRef.current({ punyaTiket: !currentLogic.punyaTiket });
+          }
         }
       }
     };
@@ -459,8 +515,10 @@ export const PlaygroundCanvas: React.FC<{
 
       if (activeZoneRef.current === 'main-hub') {
         mainHubRig.updateAnimation(elapsed);
-      } else {
+      } else if (activeZoneRef.current === 'variable-lab') {
         variableLabRig.updateAnimation(elapsed, delta);
+      } else {
+        logicLabRig.updateAnimation(elapsed, delta);
       }
 
       if (composer && !isSoftwareGl) {
@@ -492,6 +550,7 @@ export const PlaygroundCanvas: React.FC<{
       composer?.dispose();
       mainHubRig.dispose();
       variableLabRig.dispose();
+      logicLabRig.dispose();
       backdropTex.dispose();
       envTarget.dispose();
       renderer.dispose();
@@ -509,19 +568,27 @@ export const PlaygroundCanvas: React.FC<{
       <div className="pointer-events-none absolute top-4 left-4 z-10 flex flex-col gap-1 bg-[#FAF5EC] border-2 border-[#3D2E24] shadow-[3px_3px_0px_#3D2E24] px-4 py-2.5 rounded-xl">
         <div className="flex items-center gap-2 text-xs text-[#6B5344] font-semibold">
           <span className="font-mono text-[#D94E64]">
-            {activeZone === 'main-hub' ? 'TAMAN UTAMA' : 'WAHANA 01'}
+            {activeZone === 'main-hub'
+              ? 'TAMAN UTAMA'
+              : activeZone === 'variable-lab'
+              ? 'WAHANA 01'
+              : 'WAHANA 02'}
           </span>
           <span aria-hidden="true">·</span>
           <span>
             {activeZone === 'main-hub'
               ? 'Main Hub — Taman Bermain Pemrograman'
-              : 'Variable Lab — Taman Variabel C++'}
+              : activeZone === 'variable-lab'
+              ? 'Variable Lab — Taman Variabel C++'
+              : 'Logic Lab — Jembatan Percabangan If-Else'}
           </span>
         </div>
         <p className="text-xs text-[#251D18]">
           {activeZone === 'main-hub'
-            ? 'Klik Rumah Pohon beratap merah "01. VARIABLE LAB" untuk mulai bermain.'
-            : 'Klik salah satu dari 4 wahana taman untuk mengubah nilai variabel C++.'}
+            ? 'Klik Rumah Pohon "01. VARIABLE LAB" atau Jembatan "02. LOGIC LAB" untuk mulai bermain.'
+            : activeZone === 'variable-lab'
+            ? 'Klik salah satu dari 4 wahana taman untuk mengubah nilai variabel C++.'
+            : 'Klik 3 totem logika di depan jembatan atau ubah kontrol di kanan untuk membelokkan bola.'}
         </p>
       </div>
 
